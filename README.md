@@ -1,7 +1,7 @@
 # Rime
 
 **A Paper fork for Minecraft 26.3 that runs one world on several CPU threads and is built to stay compatible with normal plugins.**
-
+Currently the portals do not fully work and can be quite buggy. There will soon be a 1.1 patch
 [Download the latest release](https://github.com/Garmen00/Rime/releases/latest) · [Report a problem](https://github.com/Garmen00/Rime/issues)
 
 > Rime is an early version. Back up your world and try it on a copy first.

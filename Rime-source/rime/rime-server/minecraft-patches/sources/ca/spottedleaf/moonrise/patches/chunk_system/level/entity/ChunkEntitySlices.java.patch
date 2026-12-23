@@ -1,0 +1,193 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -49,8 +_,8 @@
+ 
+     private final EntityCollectionBySection allEntities;
+     private final EntityCollectionBySection hardCollidingEntities;
+-    private final Reference2ObjectOpenHashMap<Class<? extends Entity>, EntityCollectionBySection> entitiesByClass;
+-    private final Reference2ObjectOpenHashMap<EntityType<?>, EntityCollectionBySection> entitiesByType;
++    private volatile Reference2ObjectOpenHashMap<Class<? extends Entity>, EntityCollectionBySection> entitiesByClass; // Rime - copy on write
++    private volatile Reference2ObjectOpenHashMap<EntityType<?>, EntityCollectionBySection> entitiesByType; // Rime - copy on write
+     private final EntityList entities = new EntityList();
+ 
+     public FullChunkStatus status;
+@@ -76,6 +_,8 @@
+ 
+         this.allEntities = new EntityCollectionBySection(this);
+         this.hardCollidingEntities = new EntityCollectionBySection(this);
++        this.hardCollidingEntities.rimeMember = entity -> ((ChunkSystemEntity)entity).moonrise$isHardColliding(); // Rime
++        this.rimeGrids = new dev.ducky.rime.RimeGrid[this.maxSection - this.minSection + 1]; // Rime
+         this.entitiesByClass = new Reference2ObjectOpenHashMap<>();
+         this.entitiesByType = new Reference2ObjectOpenHashMap<>();
+ 
+@@ -256,7 +_,45 @@
+         }
+     }
+ 
+-    public boolean addEntity(final Entity entity, final int chunkSection) {
++    // Rime start - fine grid for sections with very many entities
++    private final dev.ducky.rime.RimeGrid[] rimeGrids;
++
++    private void rimeGridAdd(final Entity entity, final int sectionIndex) {
++        entity.rimeGrid = null;
++        dev.ducky.rime.RimeGrid grid = this.rimeGrids[sectionIndex];
++        if (grid != null) {
++            grid.add(entity);
++            return;
++        }
++        final int threshold = dev.ducky.rime.RimeGrid.THRESHOLD;
++        final BasicEntityList<Entity> list = this.allEntities.entitiesBySection[sectionIndex];
++        if (threshold <= 0 || list == null || list.size() <= threshold) return;
++        this.rimeGrids[sectionIndex] = grid = new dev.ducky.rime.RimeGrid(this.chunkX, sectionIndex + this.minSection, this.chunkZ);
++        final Entity[] storage = list.storage;
++        for (int i = 0, len = list.size(); i < len; ++i) grid.add(storage[i]);
++    }
++
++    private void rimeGridRemove(final Entity entity, final int sectionIndex) {
++        final dev.ducky.rime.RimeGrid grid = this.rimeGrids[sectionIndex];
++        if (grid == null) {
++            entity.rimeGrid = null;
++            return;
++        }
++        grid.remove(entity);
++        if (grid.size() * 2 < dev.ducky.rime.RimeGrid.THRESHOLD || dev.ducky.rime.RimeGrid.THRESHOLD <= 0) { // well below the threshold again
++            this.rimeGrids[sectionIndex] = null;
++            final BasicEntityList<Entity> list = this.allEntities.entitiesBySection[sectionIndex];
++            if (list != null) {
++                final Entity[] storage = list.storage;
++                for (int i = 0, len = list.size(); i < len; ++i) storage[i].rimeGrid = null;
++            }
++        }
++    }
++    // Rime end
++
++    public boolean addEntity(final Entity entity, final int chunkSection) { synchronized (this) { return this.rimeAddEntity(entity, chunkSection); } } // Rime
++
++    private boolean rimeAddEntity(final Entity entity, final int chunkSection) { // Rime
+         if (!this.entities.add(entity)) {
+             return false;
+         }
+@@ -265,6 +_,7 @@
+         final int sectionIndex = chunkSection - this.minSection;
+ 
+         this.allEntities.addEntity(entity, sectionIndex);
++        this.rimeGridAdd(entity, sectionIndex); // Rime
+ 
+         if (((ChunkSystemEntity)entity).moonrise$isHardColliding()) {
+             this.hardCollidingEntities.addEntity(entity, sectionIndex);
+@@ -283,14 +_,20 @@
+         if (byType != null) {
+             byType.addEntity(entity, sectionIndex);
+         } else {
+-            this.entitiesByType.put(entity.getType(), byType = new EntityCollectionBySection(this));
++            byType = new EntityCollectionBySection(this); // Rime
++            final net.minecraft.world.entity.EntityType<?> rimeType = entity.getType(); byType.rimeMember = other -> other.getType() == rimeType; // Rime
+             byType.addEntity(entity, sectionIndex);
++            final Reference2ObjectOpenHashMap<EntityType<?>, EntityCollectionBySection> rimeTypes = new Reference2ObjectOpenHashMap<>(this.entitiesByType); // Rime
++            rimeTypes.put(rimeType, byType); // Rime
++            this.entitiesByType = rimeTypes; // Rime
+         }
+ 
+         return true;
+     }
+ 
+-    public boolean removeEntity(final Entity entity, final int chunkSection) {
++    public boolean removeEntity(final Entity entity, final int chunkSection) { synchronized (this) { return this.rimeRemoveEntity(entity, chunkSection); } } // Rime
++
++    private boolean rimeRemoveEntity(final Entity entity, final int chunkSection) { // Rime
+         if (!this.entities.remove(entity)) {
+             return false;
+         }
+@@ -299,6 +_,7 @@
+         final int sectionIndex = chunkSection - this.minSection;
+ 
+         this.allEntities.removeEntity(entity, sectionIndex);
++        this.rimeGridRemove(entity, sectionIndex); // Rime
+ 
+         if (((ChunkSystemEntity)entity).moonrise$isHardColliding()) {
+             this.hardCollidingEntities.removeEntity(entity, sectionIndex);
+@@ -314,7 +_,7 @@
+         }
+ 
+         final EntityCollectionBySection byType = this.entitiesByType.get(entity.getType());
+-        byType.removeEntity(entity, sectionIndex);
++        if (byType != null) byType.removeEntity(entity, sectionIndex); // Rime
+ 
+         return true;
+     }
+@@ -353,8 +_,21 @@
+         return false;
+     }
+ 
++    private EntityCollectionBySection rimeInitClass(final Class<? extends Entity> clazz) { // Rime start
++        synchronized (this) {
++            EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
++            if (collection != null) return collection;
++            collection = this.initClass(clazz);
++            final Reference2ObjectOpenHashMap<Class<? extends Entity>, EntityCollectionBySection> map = new Reference2ObjectOpenHashMap<>(this.entitiesByClass);
++            map.put(clazz, collection);
++            this.entitiesByClass = map;
++            return collection;
++        }
++    } // Rime end
++
+     protected EntityCollectionBySection initClass(final Class<? extends Entity> clazz) {
+         final EntityCollectionBySection ret = new EntityCollectionBySection(this);
++        ret.rimeMember = clazz::isInstance; // Rime
+ 
+         for (int sectionIndex = 0; sectionIndex < this.allEntities.entitiesBySection.length; ++sectionIndex) {
+             final BasicEntityList<Entity> sectionEntities = this.allEntities.entitiesBySection[sectionIndex];
+@@ -382,7 +_,7 @@
+         if (collection != null) {
+             collection.getEntities(except, box, (List)into, (Predicate)predicate);
+         } else {
+-            this.entitiesByClass.put(clazz, collection = this.initClass(clazz));
++            collection = this.rimeInitClass(clazz); // Rime
+             collection.getEntities(except, box, (List)into, (Predicate)predicate);
+         }
+     }
+@@ -393,7 +_,7 @@
+         if (collection != null) {
+             return collection.getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount);
+         } else {
+-            this.entitiesByClass.put(clazz, collection = this.initClass(clazz));
++            collection = this.rimeInitClass(clazz); // Rime
+             return collection.getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount);
+         }
+     }
+@@ -479,6 +_,7 @@
+         private final ChunkEntitySlices slices;
+         private final BasicEntityList<Entity>[] entitiesBySection;
+         private int count;
++        private Predicate<Entity> rimeMember; // Rime - null: all entities; otherwise which entities this collection holds
+ 
+         public EntityCollectionBySection(final ChunkEntitySlices slices) {
+             this.slices = slices;
+@@ -538,6 +_,12 @@
+                     continue;
+                 }
+ 
++                // Rime start - dense sections answer from the grid
++                final dev.ducky.rime.RimeGrid rimeGrid = list.size() < dev.ducky.rime.RimeGrid.MIN_LIST ? null : this.slices.rimeGrids[section - minSection]; // small collections (hard colliding, rare classes): their own list is cheaper
++                if (rimeGrid != null && rimeGrid.query(except, box, into, predicate, this.rimeMember, Integer.MAX_VALUE) == dev.ducky.rime.RimeGrid.DONE) {
++                    continue;
++                }
++                // Rime end
+                 final Entity[] storage = list.storage;
+ 
+                 for (int i = 0, len = Math.min(storage.length, list.size()); i < len; ++i) {
+@@ -578,6 +_,14 @@
+                     continue;
+                 }
+ 
++                // Rime start - dense sections answer from the grid
++                final dev.ducky.rime.RimeGrid rimeGrid = list.size() < dev.ducky.rime.RimeGrid.MIN_LIST ? null : this.slices.rimeGrids[section - minSection]; // small collections (hard colliding, rare classes): their own list is cheaper
++                if (rimeGrid != null) {
++                    final int rimeResult = rimeGrid.query(except, box, into, predicate, this.rimeMember, maxCount);
++                    if (rimeResult == dev.ducky.rime.RimeGrid.LIMIT) return true;
++                    if (rimeResult == dev.ducky.rime.RimeGrid.DONE) continue;
++                }
++                // Rime end
+                 final Entity[] storage = list.storage;
+ 
+                 for (int i = 0, len = Math.min(storage.length, list.size()); i < len; ++i) {

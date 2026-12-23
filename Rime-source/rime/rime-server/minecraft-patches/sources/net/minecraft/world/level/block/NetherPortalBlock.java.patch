@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/block/NetherPortalBlock.java
++++ b/net/minecraft/world/level/block/NetherPortalBlock.java
+@@ -127,6 +_,7 @@
+ 
+     @Override
+     public int getPortalTransitionTime(final ServerLevel level, final Entity entity) {
++        if (dev.ducky.rime.RimePortals.INSTANT && dev.ducky.rime.Rime.ENABLED) return 0; // Rime - instant portals
+         return entity instanceof Player player
+             ? Math.max(
+                 0,

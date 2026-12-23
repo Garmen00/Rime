@@ -1,0 +1,55 @@
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -2001,6 +_,13 @@
+             BlockPos pos = packet.getPos();
+             this.player.resetLastActionTime();
+             ServerboundPlayerActionPacket.Action action = packet.getAction();
++            // Rime start - see-through portals: this block is not really there
++            if ((action == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK || action == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK)
++                && dev.ducky.rime.RimePortalView.fake(this.player, pos)) {
++                this.ackBlockChangesUpTo(packet.getSequence());
++                return;
++            }
++            // Rime end
+             switch (action) {
+                 case STAB:
+                     if (this.player.isSpectator()) {
+@@ -2172,6 +_,9 @@
+                 }
+                 // Paper end - improve distance check
+                 BlockPos pos = blockHit.getBlockPos();
++                // Rime start - see-through portals: neither use nor place against blocks that are not really there
++                if (dev.ducky.rime.RimePortalView.fake(this.player, pos) | dev.ducky.rime.RimePortalView.fake(this.player, pos.relative(blockHit.getDirection()))) return;
++                // Rime end
+                 if (this.player.isWithinBlockInteractionRange(pos, 1.0)) {
+                     Vec3 distance = location.subtract(Vec3.atCenterOf(pos));
+                     double limit = 1.0000001;
+@@ -2401,6 +_,12 @@
+ 
+     @Override
+     public void handleChat(final ServerboundChatPacket packet) {
++        // Rime start - chat would reveal a vanished player
++        if (dev.ducky.rime.RimeVanish.is(this.player)) {
++            this.player.sendSystemMessage(Component.literal("You are vanished. Chat is off so you stay hidden. Use /vanish first."));
++            return;
++        }
++        // Rime end
+         // CraftBukkit start - async chat
+         // SPIGOT-3638
+         if (this.server.isStopped()) {
+@@ -2431,6 +_,7 @@
+ 
+     @Override
+     public void handleChatCommand(final ServerboundChatCommandPacket packet) {
++        dev.ducky.rime.RimeVanish.ensurePermissions(this.player); // Rime - a plugin may have stripped a vanished player's permissions
+         this.tryHandleChat(packet.command(), true, () -> {
+             // CraftBukkit start - SPIGOT-7346: Prevent disconnected players from executing commands
+             if (this.player.hasDisconnected()) {
+@@ -2470,6 +_,7 @@
+ 
+     @Override
+     public void handleSignedChatCommand(final ServerboundChatCommandSignedPacket packet) {
++        dev.ducky.rime.RimeVanish.ensurePermissions(this.player); // Rime - a plugin may have stripped a vanished player's permissions
+         Optional<LastSeenMessages> unpackedLastSeen = this.unpackAndApplyLastSeen(packet.lastSeenMessages());
+         if (!unpackedLastSeen.isEmpty()) {
+             this.tryHandleChat(packet.command(), true, () -> {

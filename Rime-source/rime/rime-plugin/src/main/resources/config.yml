@@ -1,0 +1,5 @@
+# Auto-tuning: move a "locked" plugin to "sync-only" when it keeps writing outside its region.
+autotune:
+  enabled: false
+  # Cross-region writes within one minute that trigger the move.
+  writes-per-minute: 50

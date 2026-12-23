@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/level/block/SaplingBlock.java
++++ b/net/minecraft/world/level/block/SaplingBlock.java
+@@ -45,6 +_,7 @@
+         if (state.getValue(STAGE) == 0) {
+             level.setBlock(pos, state.cycle(STAGE), Block.UPDATE_NONE);
+         } else {
++            dev.ducky.rime.Rime.pauseOthers(); // Rime - capturing is a world-wide switch
+             // CraftBukkit start
+             if (level.captureTreeGeneration) {
+                 this.treeGrower.growTree(level, level.getChunkSource().getGenerator(), pos, state, random);

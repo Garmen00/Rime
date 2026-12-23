@@ -1,0 +1,18 @@
+--- a/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
++++ b/src/main/java/io/papermc/paper/command/brigadier/bukkit/BukkitCommandNode.java
+@@ -80,6 +_,15 @@
+             String[] args = org.apache.commons.lang3.StringUtils.split(content, ' '); // fix adjacent spaces (from console/plugins) causing empty array elements
+ 
+             // Note: we don't return the result of target.execute as thats success / failure, we return handled (true) or not handled (false)
++            // Rime start - a plugin command would show the vanished player to that plugin
++            if (dev.ducky.rime.RimeVanish.is((Object) sender) && this.command instanceof org.bukkit.command.PluginIdentifiableCommand) {
++                // /tp, /gamemode and other vanilla commands a plugin has taken over still run, as the vanilla version
++                if (!dev.ducky.rime.RimeVanish.runVanilla((net.minecraft.commands.CommandSourceStack) context.getSource(), this.literal, Arrays.copyOfRange(args, 1, args.length))) {
++                    sender.sendMessage("You are vanished. /" + this.literal + " belongs to a plugin and is off so you stay hidden from plugins. Use /vanish first.");
++                }
++                return 1;
++            }
++            // Rime end
+             this.command.execute(sender, this.literal, Arrays.copyOfRange(args, 1, args.length));
+ 
+             // return true as command was handled

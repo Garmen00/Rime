@@ -1,0 +1,94 @@
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -405,7 +_,27 @@
+         return Visibility.fromFullChunkStatus(entityStatus == null ? FullChunkStatus.INACCESSIBLE : entityStatus);
+     }
+ 
++    // Rime start - entity add/remove touches level-wide lists and fires events
+     protected boolean addEntity(final Entity entity, final boolean fromDisk, final boolean event) {
++        dev.ducky.rime.Rime.GLOBAL.lock();
++        try {
++            return this.rimeAddEntity(entity, fromDisk, event);
++        } finally {
++            dev.ducky.rime.Rime.GLOBAL.unlock();
++        }
++    }
++
++    protected void removeEntity(final Entity entity) {
++        dev.ducky.rime.Rime.GLOBAL.lock();
++        try {
++            this.rimeRemoveEntity(entity);
++        } finally {
++            dev.ducky.rime.Rime.GLOBAL.unlock();
++        }
++    }
++    // Rime end
++
++    private boolean rimeAddEntity(final Entity entity, final boolean fromDisk, final boolean event) {
+         final BlockPos pos = entity.blockPosition();
+         final int sectionX = pos.getX() >> 4;
+         final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
+@@ -468,7 +_,7 @@
+         return slices == null || !slices.isPreventingStatusUpdates();
+     }
+ 
+-    protected void removeEntity(final Entity entity) {
++    private void rimeRemoveEntity(final Entity entity) {
+         final int sectionX = ((ChunkSystemEntity)entity).moonrise$getSectionX();
+         final int sectionY = ((ChunkSystemEntity)entity).moonrise$getSectionY();
+         final int sectionZ = ((ChunkSystemEntity)entity).moonrise$getSectionZ();
+@@ -518,7 +_,18 @@
+         }
+     }
+ 
++    // Rime start - section moves change the same lists as add and remove; split lanes move entities of one area at once
+     protected ChunkEntitySlices moveEntity(final Entity entity) {
++        dev.ducky.rime.Rime.GLOBAL.lock();
++        try {
++            return this.rimeMoveEntity(entity);
++        } finally {
++            dev.ducky.rime.Rime.GLOBAL.unlock();
++        }
++    }
++    // Rime end
++
++    private ChunkEntitySlices rimeMoveEntity(final Entity entity) {
+         // ensure we own the entity
+         this.checkThread(entity, "Cannot move entity off-main");
+ 
+@@ -967,7 +_,16 @@
+         }
+ 
+         @Override
+-        public void onMove() {
++        public void onMove() { // Rime start - the chunk status change after a move is shared state too
++            dev.ducky.rime.Rime.GLOBAL.lock();
++            try {
++                this.rimeOnMove();
++            } finally {
++                dev.ducky.rime.Rime.GLOBAL.unlock();
++            }
++        }
++
++        private void rimeOnMove() { // Rime end
+             final Entity entity = this.entity;
+             final Visibility oldVisibility = getEntityStatus(entity);
+             final ChunkEntitySlices newSlices = EntityLookup.this.moveEntity(this.entity);
+@@ -982,7 +_,16 @@
+         }
+ 
+         @Override
+-        public void onRemove(final Entity.RemovalReason reason) {
++        public void onRemove(final Entity.RemovalReason reason) { // Rime start
++            dev.ducky.rime.Rime.GLOBAL.lock();
++            try {
++                this.rimeOnRemove(reason);
++            } finally {
++                dev.ducky.rime.Rime.GLOBAL.unlock();
++            }
++        }
++
++        private void rimeOnRemove(final Entity.RemovalReason reason) { // Rime end
+             final Entity entity = this.entity;
+             EntityLookup.this.checkThread(entity, "Cannot remove entity off-main");
+             final Visibility tickingState = EntityLookup.getEntityStatus(entity);

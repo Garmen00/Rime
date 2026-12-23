@@ -1,0 +1,54 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -641,6 +_,7 @@
+ 
+     @Override
+     public List<CraftPlayer> getOnlinePlayers() {
++        if (dev.ducky.rime.RimeVanish.any) return java.util.Collections.unmodifiableList(dev.ducky.rime.RimeVanish.filter(this.playerView)); // Rime - vanish
+         return this.playerView;
+     }
+ 
+@@ -675,6 +_,7 @@
+         Preconditions.checkArgument(name != null, "name cannot be null");
+ 
+         ServerPlayer player = this.playerList.getPlayerByName(name);
++        if (dev.ducky.rime.RimeVanish.is(player)) return null; // Rime - vanish
+         return (player != null) ? player.getBukkitEntity() : null;
+     }
+ 
+@@ -683,7 +_,7 @@
+         Preconditions.checkArgument(id != null, "UUID id cannot be null");
+ 
+         ServerPlayer player = this.playerList.getPlayer(id);
+-        if (player != null) {
++        if (player != null && !dev.ducky.rime.RimeVanish.is(player)) { // Rime - vanish
+             return player.getBukkitEntity();
+         }
+ 
+@@ -2204,7 +_,7 @@
+             }
+         }
+ 
+-        players.addAll(this.getOnlinePlayers());
++        players.addAll(this.playerView); // Rime - vanished players still receive broadcasts
+ 
+         return players.toArray(new OfflinePlayer[players.size()]);
+     }
+@@ -2498,7 +_,7 @@
+ 
+         for (ServerLevel world : this.getServer().getAllLevels()) {
+             net.minecraft.world.entity.Entity entity = world.getEntity(uuid);
+-            if (entity != null) {
++            if (entity != null && !dev.ducky.rime.RimeVanish.is(entity)) { // Rime - vanish
+                 return entity.getBukkitEntity();
+             }
+         }
+@@ -2845,7 +_,7 @@
+     @Override
+     public Iterable<? extends net.kyori.adventure.audience.Audience> audiences() {
+         if (this.adventure$audiences == null) {
+-            this.adventure$audiences = com.google.common.collect.Iterables.concat(java.util.Collections.singleton(this.getConsoleSender()), this.getOnlinePlayers());
++            this.adventure$audiences = com.google.common.collect.Iterables.concat(java.util.Collections.singleton(this.getConsoleSender()), this.playerView); // Rime - vanished players still receive broadcasts
+         }
+         return this.adventure$audiences;
+     }

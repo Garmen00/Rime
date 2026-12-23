@@ -1,0 +1,19 @@
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -284,6 +_,8 @@
+     private long timeEntitySatOnShoulder;
+     private CompoundTag shoulderEntityLeft = new CompoundTag();
+     private CompoundTag shoulderEntityRight = new CompoundTag();
++    public dev.ducky.rime.RimePortalView.@org.jspecify.annotations.Nullable View rimeView; // Rime - see-through portals
++    public @org.jspecify.annotations.Nullable Boolean rimeBedrock; // Rime - plays through Geyser; null = not checked yet
+     public final ContainerSynchronizer containerSynchronizer = new ContainerSynchronizer() {
+         private final LoadingCache<TypedDataComponent<?>, Integer> cache = CacheBuilder.newBuilder()
+             .maximumSize(256L)
+@@ -1533,6 +_,7 @@
+ 
+     @Override
+     public @Nullable ServerPlayer teleport(TeleportTransition transition) { // Paper - make non-final
++        if (dev.ducky.rime.Rime.deferTeleport(this, transition)) return this; // Rime - players only move on the main thread
+         if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
+         if (this.isRemoved()) {
+             return null;

@@ -1,0 +1,42 @@
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -1067,6 +_,7 @@
+     }
+ 
+     public boolean canBeSeenByAnyone() {
++        if (dev.ducky.rime.RimeVanish.is(this)) return false; // Rime - mobs ignore vanished players
+         return !this.isSpectator() && this.isAlive();
+     }
+ 
+@@ -1440,6 +_,7 @@
+ 
+     @Override
+     public boolean hurtServer(final ServerLevel level, final DamageSource source, float damage) {
++        dev.ducky.rime.Rime.splitExclusiveFor(this); // Rime - hurting another mob changes its health and may kill it
+         if (this.isInvulnerableTo(level, source)) {
+             return false;
+         }
+@@ -3909,7 +_,22 @@
+             return;
+         }
+         // Paper end - don't run getEntities if we're not going to use its result
+-        List<Entity> pushableEntities = this.level().getPushableEntities(this, this.getBoundingBox());
++        // Rime start - only the first maxEntityCollisions entities are pushed, and cramming only asks whether there are
++        // at least maxCramming of them, so stop looking once both answers are known. Without this a pile on one block
++        // makes every mob list every other mob each tick.
++        List<Entity> pushableEntities = new java.util.ArrayList<>();
++        final int rimeLimit = Math.max(Math.max(maxCramming, 0), this.level().paperConfig().collisions.maxEntityCollisions);
++        ((ServerLevel) this.level()).moonrise$getEntityLookup().getEntities(this, this.getBoundingBox(), pushableEntities,
++            net.minecraft.world.entity.EntitySelector.pushableBy(this), rimeLimit);
++        final boolean rimeTruncated = pushableEntities.size() >= rimeLimit; // may be complete by chance; then the recheck below is harmless
++        if (rimeTruncated && maxCramming > 0) {
++            int rimeRiders = 0;
++            for (Entity entity : pushableEntities) if (entity.isPassenger()) rimeRiders++;
++            if (pushableEntities.size() - rimeRiders < maxCramming) { // passengers do not count for cramming: need the whole list
++                pushableEntities = this.level().getPushableEntities(this, this.getBoundingBox());
++            }
++        }
++        // Rime end
+         if (!pushableEntities.isEmpty()) {
+             if (this.level() instanceof ServerLevel serverLevel) {
+                 // Paper - don't run getEntities if we're not going to use its result; moved up

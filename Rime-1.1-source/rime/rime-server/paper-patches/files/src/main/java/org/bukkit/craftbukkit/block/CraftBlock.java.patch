@@ -1,0 +1,10 @@
+--- a/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
++++ b/src/main/java/org/bukkit/craftbukkit/block/CraftBlock.java
+@@ -81,6 +_,7 @@
+     }
+ 
+     public net.minecraft.world.level.block.state.BlockState getBlockState() {
++        if (this.level instanceof net.minecraft.world.level.Level rimeLevel) dev.ducky.rime.Rime.checkRead(rimeLevel, this.position.getX() >> 4, this.position.getZ() >> 4); // Rime
+         return this.level.getBlockState(this.position);
+     }
+ 

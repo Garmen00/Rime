@@ -1,0 +1,10 @@
+--- a/src/main/java/io/papermc/paper/command/PaperCommands.java
++++ b/src/main/java/io/papermc/paper/command/PaperCommands.java
+@@ -27,6 +_,7 @@
+         COMMANDS.forEach((s, command) -> {
+             server.server.getCommandMap().register(s, "Paper", command);
+         });
++        server.server.getCommandMap().register("vanish", "rime", new dev.ducky.rime.RimeVanishCommand()); // Rime
+     }
+ 
+     public static void registerCommands() {

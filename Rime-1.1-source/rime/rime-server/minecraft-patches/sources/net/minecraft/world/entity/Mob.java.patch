@@ -1,0 +1,10 @@
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -601,6 +_,7 @@
+     }
+ 
+     protected void pickUpItem(final ServerLevel level, final ItemEntity entity) {
++        if (dev.ducky.rime.Rime.splitExclusive() && (entity.isRemoved() || entity.getItem().isEmpty())) return; // Rime - another lane took it first
+         ItemStack itemStack = entity.getItem();
+         ItemStack equippedWithStack = this.equipItemIfPossible(level, itemStack.copy(), entity); // CraftBukkit - add item
+         if (!equippedWithStack.isEmpty()) {

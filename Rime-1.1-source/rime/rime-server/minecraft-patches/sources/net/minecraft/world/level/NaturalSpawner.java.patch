@@ -1,0 +1,156 @@
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -153,47 +_,107 @@
+     public static void spawnForChunk(
+         final ServerLevel level, final LevelChunk chunk, final NaturalSpawner.SpawnState state, final List<MobCategory> spawningCategories
+     ) {
++        // Rime start - replay of attempts searched on the region threads
++        spawnForChunk(level, chunk, state, spawningCategories, null, 0);
++    }
++
++    /** How many mobs of the category may still spawn around this chunk; 0 = none. */
++    public static int rimeMaxSpawns(final ServerLevel level, final LevelChunk chunk, final NaturalSpawner.SpawnState state, final MobCategory mobCategory) {
++        // Paper start - Optional per player mob spawns
++        if (!level.paperConfig().entities.spawning.perPlayerMobSpawns) {
++            return state.canSpawnForCategoryLocal(mobCategory, chunk.getPos()) ? Integer.MAX_VALUE : 0;
++        }
++        // Copied from getFilteredSpawningCategories
++        int limit = mobCategory.getMaxInstancesPerChunk();
++        org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(mobCategory);
++        if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
++            limit = level.getWorld().getSpawnLimit(spawnCategory);
++        }
++
++        // Apply per-player limit
++        int minDiff = Integer.MAX_VALUE;
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.server.level.ServerPlayer> inRange =
++            level.moonrise$getNearbyPlayers().getPlayers(chunk.getPos(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        if (inRange != null) {
++            final net.minecraft.server.level.ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
++            for (int k = 0, len = inRange.size(); k < len; k++) {
++                minDiff = Math.min(limit - level.getChunkSource().chunkMap.getMobCountNear(backingSet[k], mobCategory), minDiff);
++            }
++        }
++
++        return (minDiff == Integer.MAX_VALUE) ? 0 : Math.max(0, minDiff);
++        // Paper end - Optional per player mob spawns
++    }
++
++    public static void spawnForChunk(
++        final ServerLevel level, final LevelChunk chunk, final NaturalSpawner.SpawnState state, final List<MobCategory> spawningCategories,
++        final long @Nullable [] rimeSeeds, final int rimeIndex
++    ) {
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("spawner");
+ 
+-        for (MobCategory mobCategory : spawningCategories) {
+-            // Paper start - Optional per player mob spawns
+-            final boolean canSpawn;
+-            int maxSpawns = Integer.MAX_VALUE;
+-            if (level.paperConfig().entities.spawning.perPlayerMobSpawns) {
+-                // Copied from getFilteredSpawningCategories
+-                int limit = mobCategory.getMaxInstancesPerChunk();
+-                org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(mobCategory);
+-                if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
+-                    limit = level.getWorld().getSpawnLimit(spawnCategory);
+-                }
+-
+-                // Apply per-player limit
+-                int minDiff = Integer.MAX_VALUE;
+-                final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.server.level.ServerPlayer> inRange =
+-                    level.moonrise$getNearbyPlayers().getPlayers(chunk.getPos(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
+-                if (inRange != null) {
+-                    final net.minecraft.server.level.ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
+-                    for (int k = 0, len = inRange.size(); k < len; k++) {
+-                        minDiff = Math.min(limit - level.getChunkSource().chunkMap.getMobCountNear(backingSet[k], mobCategory), minDiff);
+-                    }
+-                }
+-
+-                maxSpawns = (minDiff == Integer.MAX_VALUE) ? 0 : minDiff;
+-                canSpawn = maxSpawns > 0;
+-            } else {
+-                canSpawn = state.canSpawnForCategoryLocal(mobCategory, chunk.getPos());
+-            }
+-            if (canSpawn) {
++        for (int i = 0, len = spawningCategories.size(); i < len; i++) {
++            final MobCategory mobCategory = spawningCategories.get(i);
++            final long seed = rimeSeeds == null ? 0L : rimeSeeds[rimeIndex + i];
++            if (rimeSeeds != null && seed == 0L) continue; // the dry run found nothing
++            final int maxSpawns = rimeMaxSpawns(level, chunk, state, mobCategory);
++            if (maxSpawns <= 0) continue;
++            final dev.ducky.rime.RimeRandom random = (dev.ducky.rime.RimeRandom) level.random;
++            random.replay(seed);
++            try {
+                 spawnCategoryForChunk(mobCategory, level, chunk, state::canSpawn, state::afterSpawn,
+                     maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap::updatePlayerMobTypeMap : null);
+-                // Paper end - Optional per player mob spawns
++            } finally {
++                random.replay(0L);
+             }
+         }
+ 
+         profiler.pop();
+     }
+ 
++    /**
++     * Read-only copy of spawnCategoryForPosition: the same steps with the same random calls, up to the first spot
++     * where a mob would be created (or a plugin asked). Has to stay in step with that method.
++     */
++    public static boolean rimeWouldSpawn(final MobCategory mobCategory, final ServerLevel level, final LevelChunk chunk) {
++        BlockPos start = getRandomPosWithin(level, chunk);
++        if (start.getY() < level.getMinY() + 1) return false;
++        StructureManager structureManager = level.structureManager();
++        ChunkGenerator generator = level.getChunkSource().getGenerator();
++        int yStart = start.getY();
++        BlockState state = level.getBlockStateIfLoadedAndInBounds(start);
++        if (state == null || state.isRedstoneConductor(chunk, start)) return false;
++        final boolean events = com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent.getHandlerList().getRegisteredListeners().length != 0;
++        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
++        for (int groupCount = 0; groupCount < 3; groupCount++) {
++            int x = start.getX();
++            int z = start.getZ();
++            MobSpawnSettings.SpawnerData currentSpawnData = null;
++            int max = Mth.ceil(level.random.nextFloat() * 4.0F);
++            for (int ll = 0; ll < max; ll++) {
++                x += level.random.nextInt(6) - level.random.nextInt(6);
++                z += level.random.nextInt(6) - level.random.nextInt(6);
++                pos.set(x, yStart, z);
++                double xx = x + 0.5;
++                double zz = z + 0.5;
++                Player nearestPlayer = level.getNearestPlayer(xx, yStart, zz, -1.0, false);
++                if (nearestPlayer == null) continue;
++                double nearestPlayerDistanceSqr = nearestPlayer.distanceToSqr(xx, yStart, zz);
++                if (!level.isLoadedAndInBounds(pos) || !isRightDistanceToPlayerAndSpawnPoint(level, chunk, pos, nearestPlayerDistanceSqr)) continue;
++                if (currentSpawnData == null) {
++                    Optional<MobSpawnSettings.SpawnerData> nextSpawnData = getRandomSpawnMobAt(level, structureManager, generator, mobCategory, level.random, pos);
++                    if (nextSpawnData.isEmpty()) break;
++                    currentSpawnData = nextSpawnData.get();
++                    max = currentSpawnData.count().sample(level.random);
++                }
++                if (events) return true; // a plugin wants to see every candidate
++                if (isValidSpawnPostitionForType(level, mobCategory, structureManager, generator, currentSpawnData, pos, nearestPlayerDistanceSqr) == PreSpawnStatus.SUCCESS) return true;
++            }
++        }
++        return false;
++    }
++    // Rime end
++
+     // Paper start - Add mobcaps commands
+     public static int globalLimitForCategory(final ServerLevel level, final MobCategory category, final int spawnableChunkCount) {
+         final int categoryLimit = level.getWorld().getSpawnLimitUnsafe(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category));
+@@ -385,6 +_,7 @@
+     ) {
+         // Paper start - PreCreatureSpawnEvent
+         EntityType<?> type = currentSpawnData.type();
++        if (com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent.getHandlerList().getRegisteredListeners().length != 0) { // Rime - only if someone listens
+         com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent event = new com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent(
+                 org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level),
+                 org.bukkit.craftbukkit.entity.CraftEntityType.minecraftToBukkit(type), org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL
+@@ -395,6 +_,7 @@
+             }
+             return PreSpawnStatus.CANCELLED;
+         }
++        } // Rime
+         final boolean success = type.getCategory() != MobCategory.MISC
+         // Paper end - PreCreatureSpawnEvent
+             && (type.canSpawnFarFromPlayer() || !(nearestPlayerDistanceSqr > type.getCategory().getDespawnDistance() * type.getCategory().getDespawnDistance()))

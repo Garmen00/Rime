@@ -1,0 +1,156 @@
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -972,10 +_,18 @@
+     // Paper start - optimise random ticking
+     private final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
+ 
++    // Rime start - one generator per region thread
++    private ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom rimeSimpleRandom() {
++        if (!(Thread.currentThread() instanceof dev.ducky.rime.RegionTickThread thread)) return this.simpleRandom;
++        return (ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom)thread.local.computeIfAbsent(this.simpleRandom,
++            key -> new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()));
++    }
++    // Rime end
++
+     private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
+         final LevelChunkSection[] sections = chunk.getSections();
+         final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((ServerLevel)(Object)this);
+-        final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = this.simpleRandom;
++        final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = this.rimeSimpleRandom();
+         final boolean doubleTickFluids = !ca.spottedleaf.moonrise.common.PlatformHooks.get().configFixMC224294();
+ 
+         final ChunkPos cpos = chunk.getPos();
+@@ -1022,7 +_,7 @@
+     // Paper end - optimise random ticking
+ 
+     public void tickChunk(final LevelChunk chunk, final int tickSpeed) {
+-        final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = this.simpleRandom; // Paper - optimise random ticking
++        final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = this.rimeSimpleRandom(); // Paper - optimise random ticking
+         ChunkPos chunkPos = chunk.getPos();
+         int minX = chunkPos.getMinBlockX();
+         int minZ = chunkPos.getMinBlockZ();
+@@ -1360,7 +_,9 @@
+         BlockState blockState = this.getBlockState(pos);
+         FluidState fluidState = blockState.getFluidState();
+         if (fluidState.is(type)) {
++            final long rimeTime = dev.ducky.rime.RimeHotspots.on ? System.nanoTime() : 0L; // Rime
+             fluidState.tick(this, pos, blockState);
++            if (rimeTime != 0L) dev.ducky.rime.RimeHotspots.add(this, pos.getX() >> 4, pos.getZ() >> 4, dev.ducky.rime.RimeHotspots.REDSTONE, rimeTime); // Rime
+         }
+         // Paper start - rewrite chunk system
+         if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
+@@ -1373,7 +_,9 @@
+     private void tickBlock(final BlockPos pos, final Block type) {
+         BlockState state = this.getBlockState(pos);
+         if (state.is(type)) {
++            final long rimeTime = dev.ducky.rime.RimeHotspots.on ? System.nanoTime() : 0L; // Rime
+             state.tick(this, pos, this.random);
++            if (rimeTime != 0L) dev.ducky.rime.RimeHotspots.add(this, pos.getX() >> 4, pos.getZ() >> 4, dev.ducky.rime.RimeHotspots.REDSTONE, rimeTime); // Rime
+         }
+         // Paper start - rewrite chunk system
+         if ((++this.tickedBlocksOrFluids & 7L) != 0L) {
+@@ -1407,7 +_,8 @@
+         profiler.push(entity.typeHolder()::getRegisteredName);
+         profiler.incrementCounter("tickNonPassenger");
+         entity.commonTick();
+-        final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity); // Paper - EAR 2
++        final boolean isActive = io.papermc.paper.entity.activation.ActivationRange.checkIfActive(entity) // Paper - EAR 2
++            && !(dev.ducky.rime.RimeThrottle.any && dev.ducky.rime.RimeThrottle.skip(entity)); // Rime
+         if (isActive) { // Paper - EAR 2
+         entity.tick();
+         entity.postTick(); // CraftBukkit
+@@ -1636,6 +_,7 @@
+ 
+     // CraftBukkit start
+     private boolean addEntity(final Entity entity, final org.bukkit.event.entity.CreatureSpawnEvent.@Nullable SpawnReason spawnReason) {
++        dev.ducky.rime.Rime.ensureWritable(this, entity.getBlockX() >> 4, entity.getBlockZ() >> 4); // Rime
+         org.spigotmc.AsyncCatcher.catchOp("entity add"); // Spigot
+         entity.generation = false; // Paper - Don't fire sync event during generation; Reset flag if it was added during a ServerLevel generation process
+         // Paper start - extra debug info
+@@ -1853,11 +_,33 @@
+             return;
+         }
+         // Paper end - Prevent GameEvents being fired from unloaded chunks
++        // Rime start - listener registries are created on first use and are not thread-safe
++        if (dev.ducky.rime.Rime.inSplitLane()) {
++            dev.ducky.rime.Rime.GAME_EVENTS.lock();
++            try {
++                this.gameEventDispatcher.post(gameEvent, position, context);
++            } finally {
++                dev.ducky.rime.Rime.GAME_EVENTS.unlock();
++            }
++            return;
++        }
++        // Rime end
+         this.gameEventDispatcher.post(gameEvent, position, context);
+     }
+ 
+     @Override
++    // Rime start - navigation set is shared between regions
+     public void sendBlockUpdated(final BlockPos pos, final BlockState old, final BlockState current, final @Block.UpdateFlags int updateFlags) {
++        dev.ducky.rime.Rime.GLOBAL.lock();
++        try {
++            this.rimeSendBlockUpdated(pos, old, current, updateFlags);
++        } finally {
++            dev.ducky.rime.Rime.GLOBAL.unlock();
++        }
++    }
++
++    private void rimeSendBlockUpdated(final BlockPos pos, final BlockState old, final BlockState current, final @Block.UpdateFlags int updateFlags) {
++    // Rime end
+         if (this.isUpdatingNavigations) {
+             String message = "recursive call to sendBlockUpdated";
+             Util.logAndPauseIfInIde("recursive call to sendBlockUpdated", new IllegalStateException("recursive call to sendBlockUpdated"));
+@@ -1915,26 +_,26 @@
+     @Override
+     public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock, final @Nullable Orientation orientation) {
+         if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, sourceBlock, null, orientation);
++        this.rimeNeighborUpdater().updateNeighborsAtExceptFromFacing(pos, sourceBlock, null, orientation);
+     }
+ 
+     @Override
+     public void updateNeighborsAtExceptFromFacing(
+         final BlockPos pos, final Block blockObject, final Direction skipDirection, final @Nullable Orientation orientation
+     ) {
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, blockObject, skipDirection, orientation);
++        this.rimeNeighborUpdater().updateNeighborsAtExceptFromFacing(pos, blockObject, skipDirection, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation) {
+-        this.neighborUpdater.neighborChanged(pos, changedBlock, orientation);
++        this.rimeNeighborUpdater().neighborChanged(pos, changedBlock, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(
+         final BlockState state, final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation, final boolean movedByPiston
+     ) {
+-        this.neighborUpdater.neighborChanged(state, pos, changedBlock, orientation, movedByPiston);
++        this.rimeNeighborUpdater().neighborChanged(state, pos, changedBlock, orientation, movedByPiston);
+     }
+ 
+     @Override
+@@ -2048,7 +_,9 @@
+ 
+     @Override
+     public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
++        synchronized (this.blockEvents) { // Rime - block entities on region threads queue events
+         this.blockEvents.add(new BlockEventData(pos, block, b0, b1));
++        }
+     }
+ 
+     private void runBlockEvents() {
+@@ -2057,7 +_,10 @@
+         while (!this.blockEvents.isEmpty()) {
+             BlockEventData eventData = this.blockEvents.removeFirst();
+             if (this.shouldTickBlocksAt(eventData.pos())) {
+-                if (this.doBlockEvent(eventData)) {
++                final long rimeTime = dev.ducky.rime.RimeHotspots.on ? System.nanoTime() : 0L; // Rime
++                final boolean rimeDone = this.doBlockEvent(eventData); // Rime
++                if (rimeTime != 0L) dev.ducky.rime.RimeHotspots.add(this, eventData.pos().getX() >> 4, eventData.pos().getZ() >> 4, dev.ducky.rime.RimeHotspots.REDSTONE, rimeTime); // Rime
++                if (rimeDone) { // Rime
+                     this.server
+                         .getPlayerList()
+                         .broadcast(

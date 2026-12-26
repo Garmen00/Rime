@@ -1,0 +1,44 @@
+--- a/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftWorld.java
+@@ -251,6 +_,7 @@
+ 
+     @Override
+     public int getPlayerCount() {
++        if (dev.ducky.rime.RimeVanish.any) return dev.ducky.rime.RimeVanish.filter(world.players()).size(); // Rime - vanish
+         return world.players().size();
+     }
+ 
+@@ -1002,6 +_,7 @@
+ 
+     @Override
+     public Iterable<net.minecraft.world.entity.Entity> getNMSEntities() {
++        if (dev.ducky.rime.RimeVanish.any) return com.google.common.collect.Iterables.filter(this.getHandle().getEntities().getAll(), entity -> !dev.ducky.rime.RimeVanish.is(entity)); // Rime - vanish
+         return this.getHandle().getEntities().getAll();
+     }
+ 
+@@ -1033,6 +_,7 @@
+         List<Entity> bukkitEntityList = new ArrayList<org.bukkit.entity.Entity>(entityList.size());
+ 
+         for (net.minecraft.world.entity.Entity entity : entityList) {
++            if (dev.ducky.rime.RimeVanish.is(entity)) continue; // Rime - vanish
+             Entity bukkitEntity = entity.getBukkitEntity();
+             if (filter == null || filter.test(bukkitEntity)) {
+                 bukkitEntityList.add(bukkitEntity);
+@@ -1174,7 +_,7 @@
+         for (net.minecraft.world.entity.player.Player human : this.world.players()) {
+             HumanEntity bukkitEntity = human.getBukkitEntity();
+ 
+-            if ((bukkitEntity != null) && (bukkitEntity instanceof Player)) {
++            if ((bukkitEntity != null) && (bukkitEntity instanceof Player) && !dev.ducky.rime.RimeVanish.is((Object) bukkitEntity)) { // Rime - vanish
+                 list.add((Player) bukkitEntity);
+             }
+         }
+@@ -1187,7 +_,7 @@
+     public Entity getEntity(UUID uuid) {
+         Preconditions.checkArgument(uuid != null, "UUID cannot be null");
+         net.minecraft.world.entity.Entity entity = world.getEntity(uuid);
+-        return entity == null ? null : entity.getBukkitEntity();
++        return entity == null || dev.ducky.rime.RimeVanish.is(entity) ? null : entity.getBukkitEntity(); // Rime - vanish
+     }
+     // Paper end
+ 

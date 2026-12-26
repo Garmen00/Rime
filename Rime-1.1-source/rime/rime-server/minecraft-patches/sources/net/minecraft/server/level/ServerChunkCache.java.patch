@@ -1,0 +1,80 @@
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -71,7 +_,7 @@
+     private final @Nullable ChunkStatus[] lastChunkStatus = new ChunkStatus[4];
+     private final @Nullable ChunkAccess[] lastChunk = new ChunkAccess[4];
+     private final List<LevelChunk> spawningChunks = new ObjectArrayList<>();
+-    private final Set<ChunkHolder> chunkHoldersToBroadcast = new ReferenceOpenHashSet<>();
++    private final Set<ChunkHolder> chunkHoldersToBroadcast = java.util.Collections.synchronizedSet(new ReferenceOpenHashSet<>()); // Rime - filled by region threads
+     @VisibleForDebug
+     private NaturalSpawner.@Nullable SpawnState lastSpawnState;
+     // Paper start
+@@ -174,8 +_,16 @@
+         final int size = entityTickingChunks.size();
+ 
+         java.util.Objects.checkFromToIndex(0, size, raw.length);
++        // Rime start - chunk ticks per region
++        final long rimeStart = System.nanoTime();
++        try {
++        if (dev.ducky.rime.RimeTicks.tickChunks(world, raw, size, randomTickSpeed)) {
++            ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.level.getServer()).moonrise$executeMidTickTasks();
++            return;
++        }
++        // Rime end
+         for (int i = 0; i < size; ++i) {
+-            world.tickChunk(raw[i], randomTickSpeed);
++            dev.ducky.rime.RimeTicks.tickChunk(world, raw[i], randomTickSpeed); // Rime
+ 
+             // call mid-tick tasks for chunk system
+             if ((i & 7) == 0) {
+@@ -183,6 +_,7 @@
+                 continue;
+             }
+         }
++        } finally { dev.ducky.rime.RimeTicks.CHUNK.done(world, rimeStart); } // Rime
+     }
+     // Paper end - chunk tick iteration optimisations
+ 
+@@ -600,9 +_,15 @@
+             // Paper end - chunk tick iteration optimisation
+             profiler.popPush("tickSpawningChunks");
+ 
++            // Rime start - spawn attempts are searched on the region threads, only the successful ones are replayed here
++            final long rimeStart = System.nanoTime();
++            final long[] rimeSeeds = dev.ducky.rime.RimeTicks.searchSpawns(this.level, spawningChunks, spawningCategories, spawnCookie);
++            int rimeIndex = 0;
+             for (LevelChunk chunk : spawningChunks) {
+-                this.tickSpawningChunk(chunk, spawningCategories, spawnCookie);
++                this.tickSpawningChunk(chunk, spawningCategories, spawnCookie, rimeSeeds, rimeIndex++ * spawningCategories.size());
+             }
++            dev.ducky.rime.RimeTicks.SPAWN.done(this.level, rimeStart);
++            // Rime end
+         } finally {
+             spawningChunks.clear();
+         }
+@@ -617,7 +_,7 @@
+         profiler.pop();
+     }
+ 
+-    private void tickSpawningChunk(final LevelChunk chunk, final List<MobCategory> spawningCategories, final NaturalSpawner.SpawnState spawnCookie) {
++    private void tickSpawningChunk(final LevelChunk chunk, final List<MobCategory> spawningCategories, final NaturalSpawner.SpawnState spawnCookie, final long @Nullable [] rimeSeeds, final int rimeIndex) { // Rime
+         ChunkPos chunkPos = chunk.getPos();
+         chunk.incrementInhabitedTime();
+         if (true) { // Paper - rewrite chunk system
+@@ -626,7 +_,7 @@
+ 
+         if (!spawningCategories.isEmpty()) {
+             if (this.level.getWorldBorder().isWithinBounds(chunkPos)) { // Paper - rewrite chunk system
+-                NaturalSpawner.spawnForChunk(this.level, chunk, spawnCookie, spawningCategories);
++                NaturalSpawner.spawnForChunk(this.level, chunk, spawnCookie, spawningCategories, rimeSeeds, rimeIndex); // Rime
+             }
+         }
+     }
+@@ -669,6 +_,7 @@
+     }
+ 
+     public void blockChanged(final BlockPos pos) {
++        dev.ducky.rime.RimePortalView.blockChanged(this.level, pos); // Rime
+         int xc = SectionPos.blockToSectionCoord(pos.getX());
+         int zc = SectionPos.blockToSectionCoord(pos.getZ());
+         ChunkHolder chunk = this.getVisibleChunkIfPresent(ChunkPos.pack(xc, zc));

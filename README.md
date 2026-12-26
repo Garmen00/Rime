@@ -124,6 +124,6 @@ The jars are then in `rime-server/build/libs/` and `rime-plugin/build/libs/`. Ev
 
 ## Licence
 
-Rime is licensed under the [GPLv3](LICENSE.txt), like the [Paper](https://github.com/PaperMC/Paper) project it is based on. See [NOTICE.md](NOTICE.md).
+Rime is licensed under the [GPLv3](LICENSE.txt), like the [Paper](https://github.com/PaperMC/Paper) project it is based on.
 
 Not affiliated with PaperMC, Mojang or Microsoft.

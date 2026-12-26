@@ -6,8 +6,6 @@
 
 > Rime is an early version. Back up your world and try it on a copy first.
 
-> Currently the portals do not fully work and can be quite buggy.
-> There will soon be a 1.1 patch
 ## Features
 
 **Multithreading**
